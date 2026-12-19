@@ -129,5 +129,5 @@ It then also writes `bundle_*.inc`, `bundle_plugins.cmake` (one `vitalfx_add_plu
 `sdk/vial_effect.h` is the C interface of a loadable effect pack (see VialLauncher `docs/EFFECT_PACKS.md`);
 `sdk/example_gain/` is the smallest pack. `packs/ultracomb/` builds Ultracomb as a pack from the same DSP source
 (`make VITAL_SRC=<host>/src`), `tools/make_pack.py` zips it as `<id>-<version>-<os>.zip` with `pack.json`.
-In a pack, `setParam` receives the raw control value (the `min`..`max` of `params`) and the library applies its own
-scaling; the host owns the power switch (`on` is not part of a pack's `params`).
+In a pack, `set_param` receives the value after the host's scaling (what a built-in effect's processor would get; the
+list is in the header), so a pack never scales itself; the host owns the power switch (`on` is not part of a pack's `params`).
