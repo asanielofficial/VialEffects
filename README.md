@@ -131,3 +131,14 @@ It then also writes `bundle_*.inc`, `bundle_plugins.cmake` (one `vitalfx_add_plu
 (`make VITAL_SRC=<host>/src`), `tools/make_pack.py` zips it as `<id>-<version>-<os>.zip` with `pack.json`.
 In a pack, `set_param` receives the value after the host's scaling (what a built-in effect's processor would get; the
 list is in the header), so a pack never scales itself; the host owns the power switch (`on` is not part of a pack's `params`).
+
+## Catalog
+
+`packs.json` (added when the first pack is released) is the catalog VialLauncher reads. It is edited by pull request. This
+repository is both the shared source of the effects and the catalog.
+
+## Hosts
+
+An effect manifest may list `"hosts": ["vialfx", "vialsynth"]`. Run `gen_effects.py --host <name>` (`vialfx`, `vialsynth` or
+`bundle`) and effects that don't list that host are skipped; manifests without `hosts` are for every host. The generic pack
+slots (`packfx`) are not in the bundle, which installs each effect as its own plugin.

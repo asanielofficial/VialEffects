@@ -40,12 +40,14 @@ def expand_pool(m):
     return out
 
 
-def load(effects_dir):
+def load(effects_dir, host=None):
     effects = []
     for path in sorted(glob.glob(os.path.join(effects_dir, "*", "effect.json"))):
         with open(path) as f:
             m = json.load(f)
         m["_dir"] = os.path.basename(os.path.dirname(path))
+        if host and m.get("hosts") and host not in m["hosts"]:
+            continue  # the manifest lists the hosts it is for, and this is not one of them
         if m.get("pool"):
             effects.extend(expand_pool(m))
             continue
@@ -176,9 +178,10 @@ def main():
     ap.add_argument("--skin")
     ap.add_argument("--binary-data", nargs=2, metavar=("CPP", "H"))
     ap.add_argument("--bundle", action="store_true", help="also write the files of a one-plugin-per-effect host")
+    ap.add_argument("--host", help="host name (vialfx, vialsynth, bundle): skip effects whose manifest \"hosts\" does not list it")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
-    effects = load(a.effects_dir)
+    effects = load(a.effects_dir, a.host)
     files = build(effects, a.prefix.rstrip("/"), a.bundle)
     extra = {}
     if a.skin:

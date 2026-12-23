@@ -1,6 +1,7 @@
 {
   "id": "packfx{k}",
   "pool": 7,
+  "hosts": ["vialfx", "vialsynth"],
   "slot": 17,
   "name": "Pack {n}",
   "title": "PACK {n}",
