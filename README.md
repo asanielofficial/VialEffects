@@ -142,3 +142,10 @@ repository is both the shared source of the effects and the catalog.
 An effect manifest may list `"hosts": ["vialfx", "vialsynth"]`. Run `gen_effects.py --host <name>` (`vialfx`, `vialsynth` or
 `bundle`) and effects that don't list that host are skipped; manifests without `hosts` are for every host. The generic pack
 slots (`packfx`) are not in the bundle, which installs each effect as its own plugin.
+
+## Releasing a pack
+
+Run the **Release a pack** workflow (Actions tab): pick the pack id, the version and `stable` or `nightly`. It builds Windows,
+macOS and Linux libraries against a host's sources (`host_repo` / `host_ref`, VialFX by default) and publishes a release of
+this repository: tag `<id>-v<version>` for stable, `<id>-nightly` (a pre-release that is replaced each time) for nightly. The
+assets are `<id>-<version>-<os>.zip` (`windows-x64`, `macos-universal`, `linux-x64`) and `pack.json`.

@@ -1,0 +1,98 @@
+name: Release a pack
+
+# Builds one pack for Windows, macOS and Linux and publishes it as a GitHub release of this repository:
+#   stable  -> tag <id>-v<version>   (a normal release)
+#   nightly -> tag <id>-nightly      (a pre-release that is replaced on every run)
+# Assets: <id>-<version>-<os>.zip for windows-x64, macos-universal and linux-x64, plus pack.json (what VialLauncher reads).
+# The library is built against the Vital-derived sources of a host (the pack wraps the host's own DSP classes), so the host
+# repository is checked out next to this one.
+on:
+  workflow_dispatch:
+    inputs:
+      pack:
+        description: Pack id (a folder of packs/)
+        default: ultracomb
+      version:
+        description: Pack version, e.g. 1.0.0
+        default: 1.0.0
+      channel:
+        description: stable or nightly
+        type: choice
+        options: [stable, nightly]
+        default: nightly
+      host_repo:
+        description: Repository that provides the DSP sources
+        default: asanielofficial/vialfx
+      host_ref:
+        description: Branch, tag or commit of the host repository
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: windows-2022, name: windows-x64 }
+          - { os: macos-15, name: macos-universal }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: effects
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.host_repo }}
+          ref: ${{ inputs.host_ref }}
+          path: host
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the library
+        shell: bash
+        run: |
+          python3 effects/tools/build_pack.py "${{ inputs.pack }}" --vital-src host/src --out dist/lib
+      - name: Package
+        shell: bash
+        run: |
+          lib=$(ls dist/lib/*.*)
+          python3 effects/tools/make_pack.py "${{ inputs.pack }}" ${{ matrix.name }} "$lib" --version "${{ inputs.version }}" --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pack-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/pack.json
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+          merge-multiple: true
+      - name: Check the assets
+        run: |
+          ls -l art
+          for os in linux-x64 windows-x64 macos-universal; do
+            test -f "art/${{ inputs.pack }}-${{ inputs.version }}-$os.zip" || { echo "missing zip for $os"; exit 1; }
+          done
+          python3 -c "import json; d=json.load(open('art/pack.json')); print(d); assert d['id']=='${{ inputs.pack }}' and d['version']=='${{ inputs.version }}'"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pack="${{ inputs.pack }}"; version="${{ inputs.version }}"
+          if [ "${{ inputs.channel }}" = "nightly" ]; then
+            tag="$pack-nightly"; flags="--prerelease"; title="$pack nightly ($version, ${GITHUB_SHA::7})"
+            gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          else
+            tag="$pack-v$version"; flags="--latest=false"; title="$pack $version"
+          fi
+          gh release create "$tag" art/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
+            --notes "Effect pack $pack $version for VialLauncher (format 1). Built against ${{ inputs.host_repo }}@${{ inputs.host_ref }}." $flags
