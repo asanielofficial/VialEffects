@@ -28,7 +28,7 @@ def main():
         cmd = ["clang++", "-arch", "x86_64", "-arch", "arm64", "-mmacosx-version-min=10.13", "-dynamiclib", "-fPIC"] + flags
     elif system == "Windows":
         out = os.path.join(a.out, cfg["library"] + ".dll")
-        cmd = ["g++", "-shared", "-msse2", "-static-libgcc", "-static-libstdc++"] + flags
+        cmd = ["g++", "-shared", "-msse2", "-static"] + flags   # no libwinpthread / libstdc++ DLLs next to the pack
     else:
         out = os.path.join(a.out, cfg["library"] + ".so")
         cmd = ["g++", "-shared", "-fPIC", "-msse2", "-static-libstdc++", "-static-libgcc", "-Wl,--exclude-libs,ALL",
