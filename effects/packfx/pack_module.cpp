@@ -75,6 +75,15 @@ namespace vital {
     poly_float* out = output(0)->buffer;
     void* instance = instance_.load();
     if (!instance) {   // no pack (missing, still loading or failed): the effect is bypassed
+      // The libraries open on a worker thread: when that has finished (or a rescan loaded one), bind once.
+      const int loaded = vial_packs::Registry::get().loadedGeneration();
+      if (loaded != seen_generation_) {
+        seen_generation_ = loaded;
+        bind();
+        instance = instance_.load();
+      }
+    }
+    if (!instance) {
       for (int i = 0; i < num_samples; ++i)
         out[i] = audio_in[i];
       return;

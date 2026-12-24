@@ -238,28 +238,37 @@ namespace vial_packs {
     return registry;
   }
 
+  namespace {
+    // Reads every pack folder; a user folder wins over the shared one. Messages describe what was skipped.
+    std::map<std::string, Pack*> collect(const std::vector<std::string>& folders, const std::string& host,
+                                         const std::string& host_version, std::vector<std::string>& messages) {
+      std::map<std::string, Pack*> found;   // id -> pack
+      for (const std::string& folder : folders) {
+        for (const std::string& sub : subfolders(folder)) {
+          std::string why;
+          Pack* pack = readPack(sub, host, host_version, why);
+          std::string leaf = sub.substr(sub.find_last_of("/\\") + 1);
+          if (!pack) {
+            messages.push_back("Effect pack '" + leaf + "' skipped: " + why);
+            continue;
+          }
+          auto it = found.find(pack->id);
+          if (it != found.end()) {
+            messages.push_back("Effect pack '" + pack->id + "' found twice; using " + sub);
+            delete it->second;
+          }
+          found[pack->id] = pack;
+        }
+      }
+      return found;
+    }
+  }
+
   void Registry::scan(const std::vector<std::string>& folders, const std::string& host, const std::string& host_version) {
     std::lock_guard<std::mutex> lock(mutex_);
     messages_.clear();
-    std::map<std::string, Pack*> found;   // id -> pack (a user folder wins over the shared one: later folders replace)
-    for (const std::string& folder : folders) {
-      for (const std::string& sub : subfolders(folder)) {
-        std::string why;
-        Pack* pack = readPack(sub, host, host_version, why);
-        std::string leaf = sub.substr(sub.find_last_of("/\\") + 1);
-        if (!pack) {
-          messages_.push_back("Effect pack '" + leaf + "' skipped: " + why);
-          continue;
-        }
-        auto it = found.find(pack->id);
-        if (it != found.end()) {
-          messages_.push_back("Effect pack '" + pack->id + "' found twice; using " + sub);
-          delete it->second;
-        }
-        found[pack->id] = pack;
-      }
-    }
-    // Keep libraries that are already open for packs that did not change (a library stays loaded for the process).
+    std::map<std::string, Pack*> found = collect(folders, host, host_version, messages_);
+    // Packs are ordered by id so that a slot never depends on install order.
     std::vector<Pack*> fresh(kPoolSize, nullptr);
     int next = 0;
     for (auto& entry : found) {
@@ -273,6 +282,84 @@ namespace vial_packs {
     // Packs of an earlier scan are leaked on purpose: a running effect may still point at one.
     slots_ = fresh;
     ++generation_;
+  }
+
+  std::vector<std::string> Registry::rescan(const std::vector<std::string>& folders, const std::string& host,
+                                            const std::string& host_version) {
+    std::vector<std::string> notes, found_messages;
+    std::map<std::string, Pack*> found = collect(folders, host, host_version, found_messages);
+    std::vector<Pack*> running;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      running = slots_;
+    }
+    std::vector<Pack*> retry;
+    for (Pack* pack : running) {
+      if (!pack)
+        continue;
+      auto it = found.find(pack->id);
+      if (it == found.end())
+        notes.push_back("Effect pack '" + pack->name + "' is no longer installed; it stays available until the host is restarted.");
+      else if (it->second->version != pack->version)
+        notes.push_back("Effect pack '" + pack->name + "' changed from version " + pack->version + " to " + it->second->version +
+                        "; restart the host to use the new version.");
+      else if (!pack->api.load() && !pack->load_error.empty())
+        retry.push_back(pack);
+    }
+    for (auto& entry : found) {
+      bool known = false;
+      for (Pack* pack : running)
+        known = known || (pack && pack->id == entry.first);
+      if (!known)
+        notes.push_back("Effect pack '" + entry.second->name + "' was found; restart the host to use it.");
+    }
+    for (auto& entry : found)
+      delete entry.second;   // only compared: the running packs keep their slots
+    for (Pack* pack : retry) {
+      std::string error;
+      const VialEffectApi* api = openLibrary(pack->library_path, error);
+      if (api) {
+        pack->load_error.clear();
+        pack->api.store(api);
+        notes.push_back("Effect pack '" + pack->name + "' is loaded now.");
+      }
+      else {
+        pack->load_error = error;
+        notes.push_back("Effect pack '" + pack->name + "' still cannot be loaded: " + error);
+      }
+    }
+    if (!retry.empty())
+      ++loaded_generation_;   // effects bind to a pack that has just loaded
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      for (const std::string& m : found_messages) {
+        if (std::find(messages_.begin(), messages_.end(), m) == messages_.end())
+          messages_.push_back(m);
+        notes.push_back(m);
+      }
+    }
+    return notes;
+  }
+
+  void Registry::startLoading() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (loading_started_)
+      return;
+    loading_started_ = true;
+    worker_ = std::thread([this]() {
+      loadLibraries();
+      ++loaded_generation_;
+    });
+  }
+
+  void Registry::finishLoading() {
+    std::thread worker;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      worker.swap(worker_);
+    }
+    if (worker.joinable())
+      worker.join();
   }
 
   void Registry::loadLibraries() {

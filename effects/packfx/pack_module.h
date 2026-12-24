@@ -31,7 +31,8 @@ namespace vital {
       void setSampleRate(int sample_rate) override;
       void processWithInput(const poly_float* audio_in, int num_samples) override;
 
-      // Creates the pack's instance if its library has been loaded since. Not for the audio thread.
+      // Creates the pack's instance if its library has been loaded since. It allocates, so it runs from process() only once
+      // per finished load (the pack effect is bypassed until then).
       void bind();
       bool isBound() const { return instance_.load() != nullptr; }
 
@@ -50,6 +51,7 @@ namespace vital {
       std::atomic<void*> instance_{nullptr};
       const VialEffectApi* api_ = nullptr;
       int num_params_ = 0;
+      int seen_generation_ = -1;   // the registry's loadedGeneration() when bind() was last tried from process()
       std::vector<float> left_, right_, out_left_, out_right_;
 
       JUCE_LEAK_DETECTOR(PackModule)

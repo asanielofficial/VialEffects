@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace vial_packs {
@@ -47,6 +48,18 @@ namespace vial_packs {
       // Opens the libraries of all scanned packs. Call on a worker thread. Safe to call again after scan().
       void loadLibraries();
 
+      // Starts loadLibraries() on a worker thread (once per process); modules bind late, when loadedGeneration() changes.
+      void startLoading();
+      void finishLoading();                           // waits for the worker thread (call when the host shuts down)
+      int loadedGeneration() const { return loaded_generation_.load(); }
+
+      // Looks at the folders again for the "Rescan effects" command and returns what the user should be told (one
+      // sentence per line; empty if nothing changed). Packs that are running keep their slot, because the parameter details
+      // of a slot are fixed when the plugin starts: a pack that is new, removed or updated is applied at the next start
+      // (the message says so). A pack whose library failed to open is tried again, and binds to its effect right away.
+      std::vector<std::string> rescan(const std::vector<std::string>& folders, const std::string& host,
+                                      const std::string& host_version);
+
       // The pack in pool slot k (0..kPoolSize-1), or null.
       const Pack* slot(int k) const;
       int slotOf(const std::string& id) const;        // -1 if not installed
@@ -69,6 +82,9 @@ namespace vial_packs {
       std::vector<std::string> missing_;                // per slot: the id of a missing pack, or empty
       std::map<std::string, std::pair<std::string, std::string>> stash_;
       std::atomic<int> generation_{0};
+      std::atomic<int> loaded_generation_{0};
+      std::thread worker_;
+      bool loading_started_ = false;
   };
 
   // Opens one library and returns its entry table (null with `error` set on failure).
