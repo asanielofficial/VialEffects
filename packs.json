@@ -1,0 +1,12 @@
+{
+  "packs": [
+    {
+      "id": "ultracomb",
+      "name": "Ultracomb",
+      "description": "Flanger, phaser and frequency shifter stacked in series",
+      "repo": "VialEffects",
+      "tag_prefix": "ultracomb-",
+      "hosts": ["vialfx", "vialsynth"]
+    }
+  ]
+}
