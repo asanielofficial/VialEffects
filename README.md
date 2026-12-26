@@ -110,7 +110,7 @@ Do this once per host, on its own branch:
 
 | Effect | Slot | VialFX | VialFX-Bundle | VialSynth |
 | --- | --- | --- | --- | --- |
-| Ultracomb | 16 | yes | yes | planned |
+| Ultracomb | 16 | yes | yes | yes |
 
 The effects that predate this repo (Chorus to Resonator) are still registered by hand in each host. They can move
 here one at a time: copy their files into a folder, write the manifest, and delete the hand-written entries.
