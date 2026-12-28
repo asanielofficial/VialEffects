@@ -17,7 +17,7 @@ namespace vial_packs {
   constexpr int kMaxPackParams = 16;
 
   struct Param {
-    std::string id, display, units, scale = "kLinear";
+    std::string id, display, label, units, scale = "kLinear";   // label: the short text under the knob
     float min = 0.0f, max = 1.0f, default_value = 0.0f, display_multiply = 1.0f, post_offset = 0.0f;
     std::vector<std::string> strings;   // labels of an indexed (switch / menu) parameter
   };

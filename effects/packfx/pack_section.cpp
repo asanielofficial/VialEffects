@@ -47,7 +47,7 @@ void PackSection::paintBackground(Graphics& g) {
     return;
   }
   for (int i = 0; i < numParams(); ++i)
-    drawLabelForComponent(g, String(pack->params[i].display).toUpperCase(), knobs_[i].get());
+    drawLabelForComponent(g, String(pack->params[i].label).toUpperCase(), knobs_[i].get());
 }
 
 void PackSection::resized() {

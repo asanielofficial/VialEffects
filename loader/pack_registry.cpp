@@ -1,4 +1,5 @@
 // Licensed under GPL-3.0-or-later.
+#include <cctype>
 #include "pack_registry.h"
 
 #include "json/json.h"
@@ -19,6 +20,22 @@
   #include <dlfcn.h>
   #include <sys/stat.h>
 #endif
+
+
+namespace {
+  // "Ultracomb Strength" under the knobs of the Ultracomb panel would not fit and says nothing new: drop the
+  // pack's own name from the front of a parameter's display name.
+  std::string shortLabel(const std::string& display, const std::string& pack_name) {
+    if (!pack_name.empty() && display.size() > pack_name.size() + 1 && display[pack_name.size()] == ' ') {
+      bool same = true;
+      for (size_t i = 0; i < pack_name.size() && same; ++i)
+        same = std::tolower(static_cast<unsigned char>(display[i])) == std::tolower(static_cast<unsigned char>(pack_name[i]));
+      if (same)
+        return display.substr(pack_name.size() + 1);
+    }
+    return display;
+  }
+}
 
 namespace vial_packs {
 
@@ -179,6 +196,7 @@ namespace vial_packs {
           Param param;
           param.id = p.at("id").get<std::string>();
           param.display = p.value("display", param.id);
+          param.label = p.value("label", shortLabel(param.display, pack->name));
           param.units = p.value("units", "");
           param.scale = p.value("scale", "kLinear");
           param.min = p.value("min", 0.0f);
