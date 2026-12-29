@@ -1,6 +1,7 @@
 {
   "id": "ultracomb",
   "slot": 16,
+  "hosts": ["bundle"],
   "name": "Ultracomb",
   "title": "ULTRACOMB",
   "skin_group": "Ultracomb",

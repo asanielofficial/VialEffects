@@ -21,4 +21,4 @@ static void gain_process(VialEffectInstance i, const float* const* in, float* co
 static const VialEffectApi kApi = { sizeof(VialEffectApi), VIAL_EFFECT_API_VERSION,
   gain_create, gain_destroy, gain_reset, gain_set, gain_process, 0, 0, 0, 0 };
 
-VIAL_EFFECT_EXPORT const VialEffectApi* vial_effect_entry(uint32_t v) { return v >= VIAL_EFFECT_API_VERSION ? &kApi : 0; }
+VIAL_EFFECT_EXPORT const VialEffectApi* vial_effect_entry(uint32_t v) { return v >= 1 ? &kApi : 0; }

@@ -2,7 +2,7 @@
   "id": "packfx{k}",
   "pool": 7,
   "hosts": ["vialfx", "vialsynth"],
-  "slot": 17,
+  "slot": 16,
   "name": "Pack {n}",
   "title": "PACK {n}",
   "enum": "kPack{n}",

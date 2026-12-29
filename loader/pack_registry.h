@@ -5,6 +5,7 @@
 #include "../sdk/vial_effect.h"
 
 #include <atomic>
+#include <cstddef>
 #include <map>
 #include <mutex>
 #include <string>
@@ -86,6 +87,12 @@ namespace vial_packs {
       std::thread worker_;
       bool loading_started_ = false;
   };
+
+  // True if the pack implements the pack-drawn interface of format 2 (ui_create, ui_destroy, ui_info, ui_paint).
+  inline bool hasUi(const VialEffectApi* api) {
+    return api && api->struct_size >= offsetof(VialEffectApi, ui_mouse) + sizeof(api->ui_mouse) && api->ui_create &&
+           api->ui_destroy && api->ui_info && api->ui_paint;
+  }
 
   // Opens one library and returns its entry table (null with `error` set on failure).
   const VialEffectApi* openLibrary(const std::string& path, std::string& error);
