@@ -133,7 +133,7 @@ namespace vital {
       for (Stage& stage : channel.stages)
         stage.clear();
       channel.pre_power = channel.post_power = channel.post_fast = 0.0f;
-      channel.dc_x = channel.dc_y = 0.0f;
+      channel.dc_x = channel.dc_y = channel.feedback = 0.0f;
       channel.gain = 1.0f;
     }
     for (bool& active : stage_active_)
@@ -144,26 +144,9 @@ namespace vital {
   }
 
   void Ultracomb::phasingToAllpass(float phasing, float sample_rate, float& frequency, float& q) {
-    // Continuous piecewise-linear map from the one Phasing control to the all-pass centre frequency and Q.
-    const float p = std::min(std::max(phasing, 0.0f), 1.0f) * 100.0f;
-    const float max_frequency = std::max(sample_rate * 0.5f - 1000.0f, 12000.0f);
-    if (p < 10.0f)
-      frequency = max_frequency - ((max_frequency - 10000.0f) / 10.0f) * p;
-    else if (p < 30.0f)
-      frequency = 10000.0f - (p - 10.0f) * 250.0f;
-    else if (p < 80.0f)
-      frequency = 5000.0f - (p - 30.0f) * 70.0f;
-    else
-      frequency = 1500.0f - (p - 80.0f) * 25.0f;
-
-    if (p < 10.0f)
-      q = 100.0f - 9.5f * p;
-    else if (p < 50.0f)
-      q = 5.0f - (p - 10.0f) * 0.075f;
-    else if (p < 70.0f)
-      q = 2.0f - (p - 50.0f) * 0.05f;
-    else
-      q = 1.0f - (p - 70.0f) * 0.02f;
+    const float p = std::min(std::max(phasing, 0.0f), 1.0f);
+    frequency = std::min(16000.0f * std::pow(100.0f / 16000.0f, p), 0.45f * sample_rate);
+    q = 4.0f * std::pow(0.15f, p);
   }
 
   void Ultracomb::process(int num_samples) {
@@ -182,7 +165,7 @@ namespace vital {
     const float target_phasing = clampf(input(kPhasing)->at(0)[0], 0.0f, 1.0f);
     const float wet_seconds = clampf(input(kFlanging)->at(0)[0], 0.0f, 1.0f) * kMaxDelaySeconds;
     const float dry_seconds = clampf(input(kChaos)->at(0)[0], 0.0f, 1.0f) * kMaxDelaySeconds;
-    const float target_shift = clampf(input(kSpeed)->at(0)[0], -30.0f, 30.0f);
+    const float target_shift = shiftHz(input(kSpeed)->at(0)[0]);
     const float target_multiplier = clampf(input(kMultiplier)->at(0)[0], 1.0f, static_cast<float>(kMaxStages));
     const float target_low = clampf(input(kLowCut)->at(0)[0], 30.0f, 0.45f * sample_rate);
     const float target_high = clampf(std::max(input(kHighCut)->at(0)[0], target_low), 30.0f, 0.45f * sample_rate);
@@ -262,7 +245,7 @@ namespace vital {
         float lo, mid, hi;
         channel.crossover.split(audio_in[i][c], lo, mid, hi);
 
-        float wet = mid;
+        float wet = mid + strengthFeedback(strength_) * channel.feedback;
         for (int s = 0; s < used; ++s) {
           const float wet_delay = stageDelay(wet_seconds, s) * sample_rate;
           const float dry_delay = stageDelay(dry_seconds, s) * sample_rate;
@@ -278,6 +261,8 @@ namespace vital {
           channel.dc_y = y;
           wet = y;
         }
+        // Taken after the DC blocker so no offset builds up in the loop, and bounded so it cannot run away.
+        channel.feedback = clampf(wet, -4.0f, 4.0f);
 
         // Automatic gain compensation: the processed band is brought back to the level of the band that went in.
         // The level is measured slowly (so beating does not make it pump), but a rise in the processed level is seen
@@ -293,7 +278,7 @@ namespace vital {
         channel.gain += (target_gain - channel.gain) * (target_gain < channel.gain ? gain_down : gain_up);
         wet *= channel.gain;
 
-        result[c] = mid + (wet - mid) * strength_ + lo + hi;
+        result[c] = mid + (wet - mid) * strengthMix(strength_) + lo + hi;
       }
       if (!std::isfinite(result[0] + result[1]) || std::fabs(result[0]) > 1.0e4f || std::fabs(result[1]) > 1.0e4f) {
         // Something blew up (an unstable filter state): start over from silence rather than latching on.

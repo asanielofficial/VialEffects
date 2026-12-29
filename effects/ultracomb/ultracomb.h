@@ -18,11 +18,11 @@ namespace vital {
     public:
       enum {
         kAudio,
-        kStrength,        // 0 .. 1 dry/wet
-        kPhasing,         // 0 .. 1, moves the all-pass centre frequency and Q together
+        kStrength,        // 0 .. 0.5 dry/wet; above 0.5 fully wet with rising feedback
+        kPhasing,         // 0 .. 1, all-pass centre 16 kHz .. 100 Hz (even in octaves), Q 4 .. 0.6
         kFlanging,        // 0 .. 1 -> 0 .. kMaxDelaySeconds (squared by the control)
         kChaos,           // 0 .. 1 -> 0 .. kMaxDelaySeconds delay of the dry path
-        kSpeed,           // Hz, -30 .. 30 frequency shift
+        kSpeed,           // -1 .. 1 -> frequency shift of up to kMaxShiftHz, squared for fine control near 0
         kMultiplier,      // 1 .. 8 stacked stages (fractions blend the last one in)
         kLowCut,          // Hz, effect only runs above this
         kHighCut,         // Hz, effect only runs below this
@@ -36,7 +36,20 @@ namespace vital {
 
       static constexpr int kMaxStages = 8;
       static constexpr int kNumAllpass = 9;          // 9 second-order all-passes = an order 18 all-pass = 9 notches
-      static constexpr float kMaxDelaySeconds = 2.5f;
+      static constexpr float kMaxDelaySeconds = 0.05f;
+      static constexpr float kMaxShiftHz = 200.0f;
+      static constexpr float kMaxFeedback = 0.9f;
+
+      // The shift in Hz for a Speed position (-1..1), the dry/wet mix and the feedback for a Strength position (0..1);
+      // shared with the editor's display.
+      static float shiftHz(float speed) {
+        float s = std::min(std::max(speed, -1.0f), 1.0f);
+        return s * std::fabs(s) * kMaxShiftHz;
+      }
+      static float strengthMix(float strength) { return std::min(std::max(2.0f * strength, 0.0f), 1.0f); }
+      static float strengthFeedback(float strength) {
+        return std::min(std::max(2.0f * strength - 1.0f, 0.0f), 1.0f) * kMaxFeedback;
+      }
 
       Ultracomb();
       ~Ultracomb() override { }
@@ -166,6 +179,7 @@ namespace vital {
         std::vector<Stage> stages;
         float pre_power = 0.0f, post_power = 0.0f, post_fast = 0.0f, gain = 1.0f;
         float dc_x = 0.0f, dc_y = 0.0f;   // DC blocker on the processed band
+        float feedback = 0.0f;            // last output of the chain, fed back above 50 % Strength
       };
 
       void allocate(int sample_rate);

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <complex>
 #include <memory>
 #include <vector>
@@ -115,7 +116,7 @@ namespace {
     ui->last_seconds = seconds;
     auto P = [&](int index) { return c->param(c->context, index); };
 
-    const float speed = P(kSpeed);
+    const float speed = Ultracomb::shiftHz(P(kSpeed));
     ui->turns = std::fmod(ui->turns + dt * kDisplayRate * speed, 1.0f);
 
     c->fill_rect(c->context, kViewX, kViewY, kViewW, kViewH, c->color(c->context, VIAL_COLOR_WIDGET_BACKGROUND), 9.0f);
@@ -125,6 +126,7 @@ namespace {
     const float dry_seconds = P(kChaos) * Ultracomb::kMaxDelaySeconds;
     const float strength = P(kStrength);
     const float multiplier = P(kMultiplier);
+    const float feedback = Ultracomb::strengthFeedback(strength);
     const float low = P(kLowCut);                                           // Hz (the host applies 2^v)
     const float high = std::max(P(kHighCut), low);
     const float rotation = std::fabs(speed) > 1.0e-3f ? ui->turns * 2.0f * kPi : 0.0f;
@@ -162,7 +164,10 @@ namespace {
         const Complex stage = 0.5f * (dry + wet);
         chain *= (s < full) ? stage : Complex(1.0f, 0.0f) + (stage - Complex(1.0f, 0.0f)) * fraction;
       }
-      const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * strength;
+      // Above half Strength the chain is fed back on itself (one sample later); scaled roughly like the level control does.
+      if (feedback > 0.0f)
+        chain *= (1.0f - 0.6f * feedback) / (Complex(1.0f, 0.0f) - feedback * z1 * chain);
+      const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * Ultracomb::strengthMix(strength);
       const float band = lr4Window(f, low, high);
       const Complex total = Complex(1.0f, 0.0f) + (mixed - Complex(1.0f, 0.0f)) * band;
       float db = 20.0f * std::log10(std::max(std::abs(total), 1.0e-4f));
@@ -181,6 +186,11 @@ namespace {
     for (int i = 0; i < kResolution; ++i)
       (i == 0 ? c->path_move : c->path_line)(c->context, kViewX + kViewW * i / (kResolution - 1.0f), ys[i]);
     c->stroke_path(c->context, c->color(c->context, VIAL_COLOR_LINE), 1.8f);
+    char hz[24];
+    std::snprintf(hz, sizeof(hz), "%+.*f Hz", std::fabs(speed) < 10.0f ? 2 : 0, speed);
+    if (std::fabs(speed) > 1.0e-3f)
+      c->text(c->context, hz, kViewX, kViewY + kViewH - 18.0f, kViewW - 8.0f, 14.0f, 10.0f,
+              c->color(c->context, VIAL_COLOR_BODY_TEXT), VIAL_TEXT_RIGHT);
     c->restore(c->context);
   }
 
