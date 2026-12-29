@@ -27,6 +27,7 @@ namespace {
     PackSection& section;
     Component& component;
     Path path;
+    bool has_start = false;
     VialCanvas api;
 
     JuceCanvas(Graphics& graphics, PackSection& s, Component& c, float w, float h) : g(graphics), section(s), component(c) {
@@ -50,10 +51,17 @@ namespace {
         self.g.setColour(argb(col));
         self.g.drawLine(x1, y1, x2, y2, t);
       };
-      api.path_move = [](void* c, float x, float y) { static_cast<JuceCanvas*>(c)->path.startNewSubPath(x, y); };
+      api.path_move = [](void* c, float x, float y) {
+        auto& self = *static_cast<JuceCanvas*>(c);
+        self.path.startNewSubPath(x, y);
+        self.has_start = true;
+      };
       api.path_line = [](void* c, float x, float y) {
-        auto& p = static_cast<JuceCanvas*>(c)->path;
-        if (p.isEmpty()) p.startNewSubPath(x, y); else p.lineTo(x, y);
+        auto& self = *static_cast<JuceCanvas*>(c);
+        // A line with nothing before it only sets the start point. (Path::isEmpty() can't tell that: it stays true for a
+        // path that only holds its start point.)
+        if (self.has_start) self.path.lineTo(x, y); else self.path.startNewSubPath(x, y);
+        self.has_start = true;
       };
       api.path_quad = [](void* c, float cx, float cy, float x, float y) { static_cast<JuceCanvas*>(c)->path.quadraticTo(cx, cy, x, y); };
       api.path_cubic = [](void* c, float c1x, float c1y, float c2x, float c2y, float x, float y) {
@@ -65,18 +73,21 @@ namespace {
         self.g.setColour(argb(col));
         self.g.fillPath(self.path);
         self.path.clear();
+        self.has_start = false;
       };
       api.fill_path_gradient = [](void* c, float x1, float y1, uint32_t c1, float x2, float y2, uint32_t c2) {
         auto& self = *static_cast<JuceCanvas*>(c);
         self.g.setGradientFill(ColourGradient(argb(c1), x1, y1, argb(c2), x2, y2, false));
         self.g.fillPath(self.path);
         self.path.clear();
+        self.has_start = false;
       };
       api.stroke_path = [](void* c, uint32_t col, float t) {
         auto& self = *static_cast<JuceCanvas*>(c);
         self.g.setColour(argb(col));
         self.g.strokePath(self.path, PathStrokeType(t, PathStrokeType::curved, PathStrokeType::rounded));
         self.path.clear();
+        self.has_start = false;
       };
       api.text = [](void* c, const char* text, float x, float y, float w, float h, float size, uint32_t col, int justify) {
         auto& self = *static_cast<JuceCanvas*>(c);
