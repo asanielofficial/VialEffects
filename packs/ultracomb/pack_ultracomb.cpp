@@ -126,7 +126,6 @@ namespace {
     const float dry_seconds = P(kChaos) * Ultracomb::kMaxDelaySeconds;
     const float strength = P(kStrength);
     const float multiplier = P(kMultiplier);
-    const float feedback = Ultracomb::strengthFeedback(strength);
     const float low = P(kLowCut);                                           // Hz (the host applies 2^v)
     const float high = std::max(P(kHighCut), low);
     const float rotation = std::fabs(speed) > 1.0e-3f ? ui->turns * 2.0f * kPi : 0.0f;
@@ -165,8 +164,6 @@ namespace {
         chain *= (s < full) ? stage : Complex(1.0f, 0.0f) + (stage - Complex(1.0f, 0.0f)) * fraction;
       }
       // Above half Strength the chain is fed back on itself (one sample later); scaled roughly like the level control does.
-      if (feedback > 0.0f)
-        chain *= (1.0f - 0.6f * feedback) / (Complex(1.0f, 0.0f) - feedback * z1 * chain);
       const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * Ultracomb::strengthMix(strength);
       const float band = lr4Window(f, low, high);
       const Complex total = Complex(1.0f, 0.0f) + (mixed - Complex(1.0f, 0.0f)) * band;

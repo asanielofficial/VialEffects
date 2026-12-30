@@ -10,7 +10,7 @@ namespace vital {
     constexpr float kUcPi = 3.14159265358979f;
     constexpr float kUcButterworthQ = 0.70710678f;
     constexpr float kUcShiftFadeSeconds = 0.05f;
-    constexpr float kUcPowerWindowSeconds = 0.3f;     // gain compensation measures over about 300 ms: it levels, it does not pump
+    constexpr float kUcPowerWindowSeconds = 0.15f;    // gain compensation measures over about 150 ms
     constexpr float kUcMaxDelayRate = 0.25f;        // samples of delay change per sample while gliding
     constexpr float kUcJumpSeconds = 0.0015f;       // a delay change bigger than this crossfades
     constexpr float kUcFadeSeconds = 0.025f;
@@ -132,8 +132,9 @@ namespace vital {
       channel.crossover.reset();
       for (Stage& stage : channel.stages)
         stage.clear();
-      channel.pre_power = channel.post_power = channel.post_fast = 0.0f;
-      channel.dc_x = channel.dc_y = channel.feedback = 0.0f;
+      channel.pre_power = channel.post_power = 0.0f;
+      channel.pre_peak = channel.post_peak = 0.0f;
+      channel.dc_x = channel.dc_y = 0.0f;
       channel.gain = 1.0f;
     }
     for (bool& active : stage_active_)
@@ -145,8 +146,18 @@ namespace vital {
 
   void Ultracomb::phasingToAllpass(float phasing, float sample_rate, float& frequency, float& q) {
     const float p = std::min(std::max(phasing, 0.0f), 1.0f);
-    frequency = std::min(16000.0f * std::pow(100.0f / 16000.0f, p), 0.45f * sample_rate);
-    q = 4.0f * std::pow(0.15f, p);
+    // The curve of the original Ultracomb plugin, by percent of the knob.
+    const float x = 100.0f * p;
+    const float top = 0.5f * sample_rate - 1000.0f;
+    if (x < 10.0f) frequency = top - (top - 10000.0f) * 0.1f * x;
+    else if (x < 30.0f) frequency = 10000.0f - (x - 10.0f) * 250.0f;
+    else if (x < 80.0f) frequency = 5000.0f - (x - 30.0f) * 70.0f;
+    else frequency = 1500.0f - (x - 80.0f) * 25.0f;
+    frequency = std::min(frequency, 0.45f * sample_rate);
+    if (x < 10.0f) q = 100.0f - 9.5f * x;
+    else if (x < 50.0f) q = 5.0f - (x - 10.0f) * 0.075f;
+    else if (x < 70.0f) q = 2.0f - (x - 50.0f) * 0.05f;
+    else q = 1.0f - (x - 70.0f) * 0.02f;
   }
 
   void Ultracomb::process(int num_samples) {
@@ -204,9 +215,8 @@ namespace vital {
     const float sample_smooth = 1.0f - std::exp(-1.0f / (0.02f * sample_rate));
     const float fade_step = 1.0f / (kUcShiftFadeSeconds * sample_rate);
     const float power_smooth = 1.0f - std::exp(-1.0f / (kUcPowerWindowSeconds * sample_rate));
-    const float gain_up = 1.0f - std::exp(-1.0f / (0.25f * sample_rate));
-    const float gain_down = 1.0f - std::exp(-1.0f / (0.004f * sample_rate));
-    const float fast_smooth = 1.0f - std::exp(-1.0f / (0.012f * sample_rate));
+    const float gain_smooth = 1.0f - std::exp(-1.0f / (0.05f * sample_rate));
+    const float peak_release = std::exp(-1.0f / (0.3f * sample_rate));
     const float kUcDcCoef = 1.0f - 2.0f * kUcPi * 8.0f / sample_rate;   // DC blocker corner at 8 Hz
     const bool shift_on = std::fabs(target_shift) > 1.0e-3f;
     DelayParams delay_params;
@@ -245,7 +255,7 @@ namespace vital {
         float lo, mid, hi;
         channel.crossover.split(audio_in[i][c], lo, mid, hi);
 
-        float wet = mid + strengthFeedback(strength_) * channel.feedback;
+        float wet = mid;
         for (int s = 0; s < used; ++s) {
           const float wet_delay = stageDelay(wet_seconds, s) * sample_rate;
           const float dry_delay = stageDelay(dry_seconds, s) * sample_rate;
@@ -261,22 +271,24 @@ namespace vital {
           channel.dc_y = y;
           wet = y;
         }
-        // Taken after the DC blocker so no offset builds up in the loop, and bounded so it cannot run away.
-        channel.feedback = clampf(wet, -4.0f, 4.0f);
 
         // Automatic gain compensation: the processed band is brought back to the level of the band that went in.
-        // The level is measured slowly (so beating does not make it pump), but a rise in the processed level is seen
-        // at once, and the gain comes down fast and goes up slowly, so a signal that returns after a silent stretch of
-        // delay does not come back boosted.
+        // Both sides are measured the same way, so a transient does not read as a change in level.
         channel.pre_power += (mid * mid - channel.pre_power) * power_smooth;
         channel.post_power += (wet * wet - channel.post_power) * power_smooth;
-        channel.post_fast += (wet * wet - channel.post_fast) * fast_smooth;
-        // (the fast reading only counts when it is clearly above the slow one, so ripple does not bias the gain)
-        float post_measure = channel.post_fast > 1.5f * channel.post_power ? channel.post_fast : channel.post_power;
-        float target_gain = std::sqrt((channel.pre_power + 1.0e-9f) / (post_measure + 1.0e-9f));
-        target_gain = clampf(target_gain, 0.25f, 2.0f);   // at most +6 dB, so spread-out echoes are not boosted
-        channel.gain += (target_gain - channel.gain) * (target_gain < channel.gain ? gain_down : gain_up);
+        if (channel.pre_power > 1.0e-7f) {   // held through silence
+          float target_gain = std::sqrt(channel.pre_power / (channel.post_power + 1.0e-9f));
+          target_gain = clampf(target_gain, 0.25f, 16.0f);
+          channel.gain += (target_gain - channel.gain) * gain_smooth;
+        }
         wet *= channel.gain;
+
+        // Restoring the level can leave tall comb peaks: keep them within about 3.5 dB of the peaks that went in.
+        channel.pre_peak = std::max(std::fabs(mid), channel.pre_peak * peak_release);
+        channel.post_peak = std::max(std::fabs(wet), channel.post_peak * peak_release);
+        const float ceiling = 1.5f * channel.pre_peak;
+        if (channel.post_peak > ceiling)
+          wet *= ceiling / (channel.post_peak + 1.0e-9f);
 
         result[c] = mid + (wet - mid) * strengthMix(strength_) + lo + hi;
       }

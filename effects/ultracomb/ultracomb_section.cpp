@@ -73,7 +73,6 @@ class UltracombViewer : public OpenGlLineRenderer {
       const float multiplier = static_cast<float>(multiplier_->getValue());
       const float low = std::pow(2.0f, static_cast<float>(low_cut_->getValue()));
       const float high = std::max(std::pow(2.0f, static_cast<float>(high_cut_->getValue())), low);
-      const float feedback = vital::Ultracomb::strengthFeedback(strength);
       const bool shifting = std::fabs(vital::Ultracomb::shiftHz(static_cast<float>(speed_->getValue()))) > 1.0e-3f;
       const float rotation = shifting ? turns_ * 2.0f * 3.14159265f : 0.0f;
 
@@ -110,8 +109,6 @@ class UltracombViewer : public OpenGlLineRenderer {
           chain *= (s < full) ? stage : Complex(1.0f, 0.0f) + (stage - Complex(1.0f, 0.0f)) * fraction;
         }
         // Above half Strength the chain is fed back on itself (one sample later); scaled roughly like the level control does.
-        if (feedback > 0.0f)
-          chain *= (1.0f - 0.6f * feedback) / (Complex(1.0f, 0.0f) - feedback * z1 * chain);
 
         const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * vital::Ultracomb::strengthMix(strength);
         const float band = lr4Window(f, low, high);
