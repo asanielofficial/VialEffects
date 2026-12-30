@@ -43,7 +43,7 @@ class UltracombViewer : public OpenGlLineRenderer {
       float dt = static_cast<float>(std::min(now - last_ms_, 100.0) * 0.001);
       last_ms_ = now;
       if (flanging_ && animate)
-        turns_ = std::fmod(turns_ + dt * kDisplayRate * static_cast<float>(speed_->getValue()), 1.0f);
+        turns_ = std::fmod(turns_ + dt * kDisplayRate * vital::Ultracomb::shiftHz(static_cast<float>(speed_->getValue())), 1.0f);
 
       drawCurve();
       Colour fill_to = findColour(Skin::kWidgetSecondary1, true);
@@ -67,13 +67,14 @@ class UltracombViewer : public OpenGlLineRenderer {
       if (!flanging_ || width <= 0.0f)
         return;
       const float sample_rate = 48000.0f;
-      const float wet_seconds = std::pow(static_cast<float>(flanging_->getValue()), 4.0f) * vital::Ultracomb::kMaxDelaySeconds;
-      const float dry_seconds = std::pow(static_cast<float>(chaos_->getValue()), 4.0f) * vital::Ultracomb::kMaxDelaySeconds;
+      const float wet_seconds = std::pow(static_cast<float>(flanging_->getValue()), 2.0f) * vital::Ultracomb::kMaxDelaySeconds;
+      const float dry_seconds = std::pow(static_cast<float>(chaos_->getValue()), 2.0f) * vital::Ultracomb::kMaxDelaySeconds;
       const float strength = static_cast<float>(strength_->getValue());
       const float multiplier = static_cast<float>(multiplier_->getValue());
       const float low = std::pow(2.0f, static_cast<float>(low_cut_->getValue()));
       const float high = std::max(std::pow(2.0f, static_cast<float>(high_cut_->getValue())), low);
-      const bool shifting = std::fabs(speed_->getValue()) > 1.0e-3;
+      const float feedback = vital::Ultracomb::strengthFeedback(strength);
+      const bool shifting = std::fabs(vital::Ultracomb::shiftHz(static_cast<float>(speed_->getValue()))) > 1.0e-3f;
       const float rotation = shifting ? turns_ * 2.0f * 3.14159265f : 0.0f;
 
       float ap_frequency, ap_q;
@@ -108,8 +109,11 @@ class UltracombViewer : public OpenGlLineRenderer {
           const Complex stage = 0.5f * (dry + wet);
           chain *= (s < full) ? stage : Complex(1.0f, 0.0f) + (stage - Complex(1.0f, 0.0f)) * fraction;
         }
+        // Above half Strength the chain is fed back on itself (one sample later); scaled roughly like the level control does.
+        if (feedback > 0.0f)
+          chain *= (1.0f - 0.6f * feedback) / (Complex(1.0f, 0.0f) - feedback * z1 * chain);
 
-        const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * strength;
+        const Complex mixed = Complex(1.0f, 0.0f) + (chain - Complex(1.0f, 0.0f)) * vital::Ultracomb::strengthMix(strength);
         const float band = lr4Window(f, low, high);
         const Complex total = Complex(1.0f, 0.0f) + (mixed - Complex(1.0f, 0.0f)) * band;
 
